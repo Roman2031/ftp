@@ -48,32 +48,127 @@ const _kTvScript = r"""
 (function(){
   if(window.__tvNav)return;
   var s=document.createElement('style');
-  s.textContent='.__tvF{outline:3px solid #7C3AED!important;outline-offset:3px!important;background:rgba(124,58,237,.18)!important;border-radius:4px!important;box-shadow:0 0 14px rgba(124,58,237,.55)!important;transition:outline .12s ease,background .12s ease,box-shadow .12s ease!important}';
+  s.textContent='.__tvF{outline:3px solid #7C3AED!important;outline-offset:3px!important;background:rgba(124,58,237,.15)!important;border-radius:4px!important;box-shadow:0 0 16px rgba(124,58,237,.6)!important;transition:outline .1s,background .1s,box-shadow .1s!important}';
   (document.head||document.documentElement).appendChild(s);
+  
   var idx=-1;
-  function ls(){return Array.from(document.querySelectorAll('a[href]')).filter(function(e){var r=e.getBoundingClientRect();return r.width>0||r.height>0})}
+  
+  function ls(){
+    return Array.from(document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter(function(e){
+        var r=e.getBoundingClientRect();
+        var style = window.getComputedStyle(e);
+        return (r.width>0||r.height>0) && style.visibility!=='hidden' && style.display!=='none';
+      });
+  }
+  
   function clr(){ls().forEach(function(e){e.classList.remove('__tvF')})}
-  function foc(i){var a=ls();if(!a.length)return;clr();if(i<0)i=a.length-1;if(i>=a.length)i=0;idx=i;a[idx].classList.add('__tvF');a[idx].scrollIntoView({block:'nearest',behavior:'smooth'})}
+  
+  function setFoc(i, a){
+    if(i<0) i=0; 
+    if(i>=a.length) i=a.length-1;
+    clr();
+    idx=i;
+    var el = a[idx];
+    el.classList.add('__tvF');
+    el.scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
+  
+  function findNext(dir, a) {
+    var cx, cy;
+    if (idx < 0 || idx >= a.length) {
+      if (dir === 'down') { cx = window.innerWidth/2; cy = 0; }
+      else if (dir === 'up') { cx = window.innerWidth/2; cy = window.innerHeight; }
+      else if (dir === 'right') { cx = 0; cy = window.innerHeight/2; }
+      else if (dir === 'left') { cx = window.innerWidth; cy = window.innerHeight/2; }
+    } else {
+      var curr = a[idx].getBoundingClientRect();
+      cx = curr.left + curr.width/2;
+      cy = curr.top + curr.height/2;
+    }
+    
+    var best = -1;
+    var bestDist = Infinity;
+    var maxDy = window.innerHeight * 0.85;
+    var maxDx = window.innerWidth * 0.85;
+    
+    for (var i = 0; i < a.length; i++) {
+      if (i === idx) continue;
+      var target = a[i].getBoundingClientRect();
+      var tx = target.left + target.width/2;
+      var ty = target.top + target.height/2;
+      var dx = tx - cx;
+      var dy = ty - cy;
+      
+      var valid = false;
+      var dist = 0;
+      
+      if (dir === 'down' && dy > 0 && dy < maxDy) {
+        valid = true; dist = dy + Math.abs(dx) * 4;
+      } else if (dir === 'up' && dy < 0 && -dy < maxDy) {
+        valid = true; dist = -dy + Math.abs(dx) * 4;
+      } else if (dir === 'right' && dx > 0 && Math.abs(dx) < maxDx) {
+        valid = true; dist = dx + Math.abs(dy) * 4;
+      } else if (dir === 'left' && dx < 0 && Math.abs(dx) < maxDx) {
+        valid = true; dist = -dx + Math.abs(dy) * 4;
+      }
+      
+      if (valid && dist < bestDist) {
+        bestDist = dist; best = i;
+      }
+    }
+    return best;
+  }
+
   window.__tvNav={
     move:function(d){
       var a=ls();
-      if(!a.length){if((d==='up'||d==='left')&&window.TvChannel)TvChannel.postMessage('atTop');return}
-      if(d==='down'||d==='right'){foc(idx<0?0:idx+1)}
-      else{if(idx<=0){clr();idx=-1;if(window.TvChannel)TvChannel.postMessage('atTop')}else foc(idx-1)}
+      var amount = window.innerHeight * 0.4;
+      
+      var maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      var maxScrollX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+      var canScrollDown = window.scrollY < maxScrollY - 2;
+      var canScrollUp = window.scrollY > 2;
+      var canScrollRight = window.scrollX < maxScrollX - 2;
+      var canScrollLeft = window.scrollX > 2;
+
+      var nextIdx = findNext(d, a);
+      
+      if (nextIdx !== -1) {
+        setFoc(nextIdx, a);
+      } else {
+        if (d === 'down' && canScrollDown) window.scrollBy({top: amount, behavior: 'smooth'});
+        else if (d === 'up') {
+          if (canScrollUp) window.scrollBy({top: -amount, behavior: 'smooth'});
+          else { clr(); idx = -1; if(window.TvChannel) TvChannel.postMessage('atTop'); }
+        } 
+        else if (d === 'right' && canScrollRight) window.scrollBy({left: amount, behavior: 'smooth'});
+        else if (d === 'left' && canScrollLeft) window.scrollBy({left: -amount, behavior: 'smooth'});
+      }
     },
-    select:function(){var a=ls();if(idx>=0&&idx<a.length)a[idx].click();else if(a.length)foc(0)},
+    select:function(){
+      var a=ls();
+      if(idx>=0&&idx<a.length){
+        var el = a[idx];
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+          el.focus();
+        } else {
+          el.click();
+        }
+      }
+    },
     reset:function(){clr();idx=-1}
   };
-  document.addEventListener('keydown',function(e){
-    switch(e.key){
-      case 'ArrowDown':  e.preventDefault();window.__tvNav.move('down');  break;
-      case 'ArrowUp':    e.preventDefault();window.__tvNav.move('up');    break;
-      case 'ArrowRight': e.preventDefault();window.__tvNav.move('right'); break;
-      case 'ArrowLeft':  e.preventDefault();window.__tvNav.move('left');  break;
-      case 'Enter':      e.preventDefault();window.__tvNav.select();      break;
-      case 'Backspace':  e.preventDefault();window.history.back();        break;
+  
+  document.addEventListener('focus', function(e) {
+    var tag = e.target ? e.target.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if(window.TvChannel) TvChannel.postMessage('input:true');
     }
-  });
+  }, true);
+  document.addEventListener('blur', function(e) {
+    if(window.TvChannel) TvChannel.postMessage('input:false');
+  }, true);
 })();
 """;
 
@@ -256,6 +351,7 @@ class _WebViewPageState extends State<_WebViewPage> {
   int    _progress = 0;
   String _url      = _kFtpUrl;
   bool   _canBack  = false;
+  bool   _isInputFocused = false;
 
   // ── Focus nodes — AppBar actions ─────────────────────────────────────────
   final _fnBack    = FocusNode(debugLabel: 'ab_back');
@@ -301,6 +397,10 @@ class _WebViewPageState extends State<_WebViewPage> {
           // JS reached the top of its link list — move focus to AppBar.
           if (msg.message == 'atTop') {
             (_canBack ? _fnBack : _fnRefresh).requestFocus();
+          } else if (msg.message == 'input:true') {
+            setState(() => _isInputFocused = true);
+          } else if (msg.message == 'input:false') {
+            setState(() => _isInputFocused = false);
           }
         },
       )
@@ -531,6 +631,9 @@ class _WebViewPageState extends State<_WebViewPage> {
     return Focus(
       focusNode: _fnWv,
       onKeyEvent: (_, event) {
+        // If native input is focused, let WebView natively handle text navigation.
+        if (_isInputFocused) return KeyEventResult.ignored;
+
         // Handle both key-down and key-repeat (held D-pad).
         if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
           return KeyEventResult.ignored;
